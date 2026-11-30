@@ -48,7 +48,8 @@ jobs:
         shell: bash
         run: |
           for repo in Dahlqvistad/weaving_computer.host Dahlqvistad/weaving_computer.frontend; do
-            if gh release view "v${{ inputs.version }}" --repo "$repo" > /dev/null 2>&1; then
+            if gh release view "v${{ inputs.version }}" --repo "$repo" \
+              --json isDraft --jq 'select(.isDraft == false)' | grep -q false; then
               echo "$repo already has release v${{ inputs.version }}; reusing it."
               continue
             fi
@@ -72,7 +73,8 @@ jobs:
             "Dahlqvistad/weaving_computer.host|Coordinated host $version_label|host" \
             "Dahlqvistad/weaving_computer.frontend|Coordinated frontend $version_label|frontend"; do
             IFS='|' read -r repo title component <<< "$item"
-            if ! gh release view "v${{ inputs.version }}" --repo "$repo" > /dev/null 2>&1; then
+            if ! gh release view "v${{ inputs.version }}" --repo "$repo" \
+              --json isDraft --jq 'select(.isDraft == false)' | grep -q false; then
               tag_commit=$(gh api "repos/$repo/commits/v${{ inputs.version }}" --jq .sha)
               run_id=""
               for attempt in $(seq 1 30); do
