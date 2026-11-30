@@ -6,13 +6,15 @@ import argparse
 import hashlib
 import json
 import shutil
-import tomllib
 from pathlib import Path
 from typing import Any
+
+import tomllib
 
 INSTALLER_MANIFEST_FORMAT = "wc-split-installer"
 INSTALLER_MANIFEST_FORMAT_VERSION = 1
 INSTALLER_MANIFEST_NAME = "installer.stable.json"
+MACOS_INSTALLER_MANIFEST_NAME = "installer.macos-arm64.stable.json"
 TARGETS = (
     (
         "host",
@@ -34,6 +36,24 @@ TARGETS = (
         (),
         "windows",
         "x86_64",
+    ),
+    (
+        "host",
+        "WeavingComputer.Host",
+        "Vävdator Server",
+        "Vavdator Server",
+        (),
+        "macos",
+        "arm64",
+    ),
+    (
+        "frontend",
+        "WeavingComputer.Frontend",
+        "Vävdatorn",
+        "Vavdatorn",
+        (),
+        "macos",
+        "arm64",
     ),
 )
 
@@ -69,6 +89,7 @@ def assemble_public_release(
 
     versions: set[str] = set()
     installers: dict[str, dict[str, Any]] = {}
+    macos_installers: dict[str, dict[str, Any]] = {}
     for (
         component,
         package_id,
@@ -103,20 +124,33 @@ def assemble_public_release(
 
         version = validate_feed(destination, expected_package_id=package_id)
         versions.add(version)
-        installer = _find_installer(source)
+        installer = _find_installer(source, platform_name=platform_name)
         public_installer = destination / installer.name
         shutil.copy2(installer, public_installer)
-        installers[component] = {
-            "display_name": display_name,
-            "package_id": package_id,
-            "main_executable": main_executable,
-            "data_directories": list(data_directories),
-            "installer": {
-                "url": public_installer.relative_to(output).as_posix(),
-                "size": public_installer.stat().st_size,
-                "sha256": _sha256(public_installer),
-            },
-        }
+        if platform_name == "windows":
+            installers[component] = {
+                "display_name": display_name,
+                "package_id": package_id,
+                "main_executable": main_executable,
+                "data_directories": list(data_directories),
+                "installer": {
+                    "url": public_installer.relative_to(output).as_posix(),
+                    "size": public_installer.stat().st_size,
+                    "sha256": _sha256(public_installer),
+                },
+            }
+        else:
+            macos_installers[component] = {
+                "display_name": display_name,
+                "package_id": package_id,
+                "main_executable": main_executable,
+                "data_directories": [],
+                "installer": {
+                    "url": public_installer.relative_to(output).as_posix(),
+                    "size": public_installer.stat().st_size,
+                    "sha256": _sha256(public_installer),
+                },
+            }
 
     if len(versions) != 1:
         raise ValueError(f"Product feeds are not coordinated: {sorted(versions)}")
@@ -135,6 +169,22 @@ def assemble_public_release(
     }
     (output / INSTALLER_MANIFEST_NAME).write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    macos_manifest = {
+        "format": INSTALLER_MANIFEST_FORMAT,
+        "format_version": INSTALLER_MANIFEST_FORMAT_VERSION,
+        "release": {
+            "version": version,
+            "sequence": sequence,
+            "platform": "macos",
+            "architecture": "arm64",
+        },
+        "products": macos_installers,
+        "extensions": [],
+    }
+    (output / MACOS_INSTALLER_MANIFEST_NAME).write_text(
+        json.dumps(macos_manifest, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
 
@@ -171,11 +221,12 @@ def validate_feed(directory: Path, *, expected_package_id: str) -> str:
     return full_versions[-1]
 
 
-def _find_installer(directory: Path) -> Path:
-    installers = sorted(directory.glob("*Setup.exe"))
+def _find_installer(directory: Path, *, platform_name: str) -> Path:
+    pattern = "*Setup.exe" if platform_name == "windows" else "*Setup.pkg"
+    installers = sorted(directory.glob(pattern))
     if len(installers) != 1 or installers[0].stat().st_size == 0:
         raise ValueError(
-            f"Expected exactly one non-empty Setup.exe in {directory}, "
+            f"Expected exactly one non-empty {pattern} in {directory}, "
             f"found {len(installers)}."
         )
     return installers[0]

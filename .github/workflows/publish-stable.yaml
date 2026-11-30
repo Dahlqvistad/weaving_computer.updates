@@ -55,8 +55,7 @@ jobs:
             gh workflow run release-coordinated.yaml --repo "$repo" \
               --ref "v${{ inputs.version }}" \
               -f version="${{ inputs.version }}" \
-              -f sequence="${{ inputs.sequence }}" \
-              -f profile_ref="${{ github.sha }}"
+              -f sequence="${{ inputs.sequence }}"
           done
       - name: Wait for product builds and download release assets
         env:
@@ -91,10 +90,13 @@ jobs:
               fi
               gh run watch "$run_id" --repo "$repo" --exit-status
             fi
-            release_directory="incoming/$component/${component}-windows-x86_64"
-            mkdir -p "$release_directory"
+            archive_directory="archives/$component"
+            mkdir -p "$archive_directory"
             gh release download "v${{ inputs.version }}" --repo "$repo" \
-              --dir "$release_directory"
+              --dir "$archive_directory"
+            for archive in "$archive_directory"/${component}-*.zip; do
+              unzip -q "$archive" -d "incoming/$component"
+            done
           done
       - name: Assemble and verify Pages feed
         run: >-

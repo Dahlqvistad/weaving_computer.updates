@@ -83,9 +83,8 @@ class PublishReleaseTests(unittest.TestCase):
             "tagName": "v1.2.3",
             "name": "Vävdatorn v1.2.3",
             "assets": [
-                {"name": "Frontend-Setup.exe"},
-                {"name": "Frontend-Portable.zip"},
-                {"name": "Frontend-1.2.3-full.nupkg"},
+                {"name": "frontend-windows-x86_64.zip"},
+                {"name": "frontend-macos-arm64.zip"},
             ],
         }
         with patch.object(publish_release, "output", return_value=json.dumps(payload)):

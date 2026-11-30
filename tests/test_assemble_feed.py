@@ -13,11 +13,15 @@ class AssembleFeedTests(unittest.TestCase):
             root = Path(directory)
             incoming = root / "incoming"
             output = root / "public"
-            for component, package_id in (
-                ("host", "WeavingComputer.Host"),
-                ("frontend", "WeavingComputer.Frontend"),
+            for component, package_id, platform, architecture in (
+                ("host", "WeavingComputer.Host", "windows", "x86_64"),
+                ("frontend", "WeavingComputer.Frontend", "windows", "x86_64"),
+                ("host", "WeavingComputer.Host", "macos", "arm64"),
+                ("frontend", "WeavingComputer.Frontend", "macos", "arm64"),
             ):
-                artifact = incoming / component / f"{component}-windows-x86_64"
+                artifact = (
+                    incoming / component / f"{component}-{platform}-{architecture}"
+                )
                 artifact.mkdir(parents=True)
                 package = artifact / f"{package_id}-26.11.3-full.nupkg"
                 package.write_bytes(f"{component}-package".encode())
@@ -36,7 +40,8 @@ class AssembleFeedTests(unittest.TestCase):
                 (artifact / "releases.stable.json").write_text(
                     json.dumps(feed), encoding="utf-8"
                 )
-                (artifact / f"{package_id}-Setup.exe").write_bytes(
+                installer_suffix = "Setup.exe" if platform == "windows" else "Setup.pkg"
+                (artifact / f"{package_id}-{installer_suffix}").write_bytes(
                     f"{component}-setup".encode()
                 )
 
@@ -97,16 +102,36 @@ host_config_path = ["extensions", "dymo", "enabled"]
                     / manifest["products"]["frontend"]["installer"]["url"]
                 ).is_file()
             )
+            self.assertTrue(
+                next((output / "host" / "macos-arm64").glob("*Setup.pkg")).is_file()
+            )
+            self.assertTrue(
+                (output / "frontend" / "macos-arm64" / "releases.stable.json").is_file()
+            )
+            macos_manifest = json.loads(
+                (output / "installer.macos-arm64.stable.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(macos_manifest["release"]["platform"], "macos")
+            self.assertEqual(macos_manifest["release"]["architecture"], "arm64")
+            self.assertEqual(macos_manifest["extensions"], [])
+            self.assertEqual(
+                macos_manifest["products"]["host"]["installer"]["url"],
+                "host/macos-arm64/WeavingComputer.Host-Setup.pkg",
+            )
 
     def test_rejects_mismatched_product_versions(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             incoming = root / "incoming"
-            for component, package_id, version in (
-                ("host", "WeavingComputer.Host", "26.11.3"),
-                ("frontend", "WeavingComputer.Frontend", "26.11.4"),
+            for component, package_id, version, platform, architecture in (
+                ("host", "WeavingComputer.Host", "26.11.3", "windows", "x86_64"),
+                ("frontend", "WeavingComputer.Frontend", "26.11.4", "windows", "x86_64"),
+                ("host", "WeavingComputer.Host", "26.11.3", "macos", "arm64"),
+                ("frontend", "WeavingComputer.Frontend", "26.11.4", "macos", "arm64"),
             ):
-                artifact = incoming / f"{component}-windows-x86_64"
+                artifact = incoming / f"{component}-{platform}-{architecture}"
                 artifact.mkdir(parents=True)
                 package = artifact / f"{package_id}-{version}-full.nupkg"
                 package.write_bytes(b"package")
@@ -129,7 +154,8 @@ host_config_path = ["extensions", "dymo", "enabled"]
                     ),
                     encoding="utf-8",
                 )
-                (artifact / f"{package_id}-Setup.exe").write_bytes(b"setup")
+                installer_suffix = "Setup.exe" if platform == "windows" else "Setup.pkg"
+                (artifact / f"{package_id}-{installer_suffix}").write_bytes(b"setup")
             extensions = root / "extensions.toml"
             extensions.write_text("extensions = []\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "not coordinated"):

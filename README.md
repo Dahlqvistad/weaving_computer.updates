@@ -6,30 +6,30 @@ maintained, MIT-licensed [Velopack](https://github.com/velopack/velopack)
 project. WC-Split additionally defines a `.wcupdate` transport archive for
 moving the standard host and frontend Velopack feeds to an offline host.
 
-The release tooling either dispatches matching host and frontend builds or
-builds both products on a local Windows computer. It validates the Velopack
-feeds and deploys a static GitHub Pages tree:
+The GitHub release workflow dispatches matching host and frontend builds for
+Windows x86_64 and macOS arm64. It validates every Velopack feed and deploys a
+static GitHub Pages tree:
 
 ```text
 host/windows-x86_64/
 frontend/windows-x86_64/
+host/macos-arm64/
+frontend/macos-arm64/
 ```
 
 Each directory is a standard Velopack HTTP source containing
 `releases.stable.json`, update packages, and the latest verified product
-installer. The Pages root also publishes `installer.stable.json` for the private
-general installer. That installer always reads the current manifest before
-downloading anything, so a previously downloaded copy installs the latest
-coordinated host and frontend release instead of a version embedded in the
-installer. Its source and executable are kept in the private
-`weaving_computer.installer` repository. The host reads its own platform feed
-from Pages and mirrors the frontend feed to clients on the LAN.
+installer. The Pages root publishes `installer.stable.json` for the private
+Windows general installer and `installer.macos-arm64.stable.json` for the two
+macOS `.pkg` installers. The Windows installer remains a
+WinForms application; macOS installation uses Apple's native Installer. Both
+manifests point at the current coordinated release rather than embedding a
+version. The host reads its own platform feed from Pages and mirrors the
+matching frontend feed to clients on the LAN.
 
-`extensions.toml` is the release composition source of truth. Both publication
-paths resolve it to exact extension commits and install every locked host or
-frontend extension before PyInstaller runs. The resulting extensions are built
-into the normal application packages without placing extension source in either
-product repository.
+Optional extensions are released and installed separately. Product workflows
+never install extension packages before PyInstaller and core updates therefore
+do not replace or implicitly upgrade installed extensions.
 
 ## Building and publishing
 
@@ -137,11 +137,12 @@ Use `--dry-run` to validate without creating tags or starting workflows. The
 workspace-, frontend-, and host-level `release_windows.py` files are
 compatibility entry points for the same command and never build locally.
 
-Extensions selected by `extensions.toml` are compiled into both products and
-listed by the installer. Hardware integrations are not silently activated; for
-example, DYMO must be enabled and configured in Host settings after installation.
+`extensions.toml` describes extensions presented by deployment tooling; it does
+not place them in a core product build. Hardware integrations are not silently
+activated; for example, DYMO must be separately installed, enabled, and
+configured.
 
-The macOS build is ad-hoc signed for internal use. The first installation
-therefore requires explicit Gatekeeper approval. Before public or untrusted
-distribution, replace this with Developer ID signing and notarization; a hash
-from an unauthenticated feed proves integrity, not publisher identity.
+The macOS release is unsigned and intended for controlled internal use. The
+first installation may require explicit Gatekeeper approval. Public or
+untrusted distribution still requires Developer ID signing and notarization; a
+hash from an unauthenticated feed proves integrity, not publisher identity.

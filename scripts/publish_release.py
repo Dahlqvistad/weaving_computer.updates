@@ -391,21 +391,20 @@ def verify_release(product: Product, version: str) -> None:
         for asset in payload.get("assets", [])
         if isinstance(asset, dict)
     ]
-    required_suffixes = ("Setup.exe", "Portable.zip", "-full.nupkg")
-    missing = [
-        suffix
-        for suffix in required_suffixes
-        if not any(name.endswith(suffix) for name in names)
-    ]
+    required_assets = {
+        f"{product.name}-windows-x86_64.zip",
+        f"{product.name}-macos-arm64.zip",
+    }
+    missing = sorted(required_assets.difference(names))
     if missing:
         raise RuntimeError(
-            f"{product.repository} release is missing assets ending in: "
+            f"{product.repository} release is missing platform archives: "
             f"{', '.join(missing)}"
         )
 
 
-def fetch_feed(component: str) -> dict[str, object]:
-    url = f"{PAGES_ROOT}/{component}/windows-x86_64/releases.stable.json"
+def fetch_feed(component: str, platform_key: str) -> dict[str, object]:
+    url = f"{PAGES_ROOT}/{component}/{platform_key}/releases.stable.json"
     request = Request(url, headers={"User-Agent": "wc-split-release-verifier"})
     with urlopen(request, timeout=20) as response:
         payload = json.load(response)
@@ -414,11 +413,11 @@ def fetch_feed(component: str) -> dict[str, object]:
     return payload
 
 
-def verify_feed(component: str, version: str) -> None:
+def verify_feed(component: str, platform_key: str, version: str) -> None:
     last_error: Exception | None = None
     for _ in range(24):
         try:
-            payload = fetch_feed(component)
+            payload = fetch_feed(component, platform_key)
             assets = payload.get("Assets")
             if isinstance(assets, list) and any(
                 isinstance(asset, dict) and asset.get("Version") == version
@@ -429,13 +428,16 @@ def verify_feed(component: str, version: str) -> None:
             last_error = error
         time.sleep(5)
     detail = f": {last_error}" if last_error is not None else ""
-    raise RuntimeError(f"Public {component} feed did not publish {version}{detail}")
+    raise RuntimeError(
+        f"Public {component}/{platform_key} feed did not publish {version}{detail}"
+    )
 
 
 def verify_publication(version: str, sequence: int) -> None:
     for product in PRODUCTS:
         verify_release(product, version)
-        verify_feed(product.name, version)
+        verify_feed(product.name, "windows-x86_64", version)
+        verify_feed(product.name, "macos-arm64", version)
     if current_public_sequence() != sequence:
         raise RuntimeError("The updates repository did not record the release sequence.")
 

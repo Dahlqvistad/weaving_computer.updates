@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import argparse
 import configparser
-import tomllib
 from pathlib import Path
 from typing import Literal
+
+import tomllib
 
 type Product = Literal["host", "frontend"]
 
@@ -16,7 +17,7 @@ def expected_extension_ids(profile_path: Path) -> set[str]:
         payload = tomllib.load(profile_file)
     raw_extensions = payload.get("extensions")
     if not isinstance(raw_extensions, list):
-        raise ValueError("Extension profile must contain an extensions array")
+        raise TypeError("Extension profile must contain an extensions array")
     identifiers: set[str] = set()
     for extension in raw_extensions:
         extension_id = extension.get("id") if isinstance(extension, dict) else None
@@ -46,10 +47,17 @@ def verify_frozen_extensions(
     expected = expected_extension_ids(profile_path)
     installed = frozen_extension_ids(frozen_directory, product)
     missing = expected - installed
-    if missing:
+    unexpected = installed - expected
+    if missing or unexpected:
+        details = []
+        if missing:
+            details.append("missing: " + ", ".join(sorted(missing)))
+        if unexpected:
+            details.append("unexpected: " + ", ".join(sorted(unexpected)))
         raise RuntimeError(
-            "Frozen application is missing extension metadata: "
-            + ", ".join(sorted(missing))
+            "Frozen application extensions do not match the profile ("
+            + "; ".join(details)
+            + ")"
         )
 
 
