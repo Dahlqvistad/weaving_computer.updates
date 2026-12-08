@@ -3,3 +3,4 @@ __pycache__/
 incoming/
 public/
 .local-release/
+.DS_Store
