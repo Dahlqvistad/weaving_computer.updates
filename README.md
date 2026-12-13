@@ -99,6 +99,9 @@ environment with Actions read/write access to
 `Dahlqvistad/weaving_computer.host` and
 `Dahlqvistad/weaving_computer.frontend`. Enable GitHub Pages with **GitHub
 Actions** as the source.
+The build also needs Git read access to the private repositories in
+`extensions.toml`. Configure `EXTENSION_READ_TOKEN` in the same environment,
+or grant that read access to `PRODUCT_BUILD_TOKEN`.
 
 On a development computer where the updates, host, and frontend repositories
 are sibling directories, authenticate GitHub CLI once:
@@ -137,10 +140,10 @@ Use `--dry-run` to validate without creating tags or starting workflows. The
 workspace-, frontend-, and host-level `release_windows.py` files are
 compatibility entry points for the same command and never build locally.
 
-`extensions.toml` describes extensions presented by deployment tooling; it does
-not place them in a core product build. Hardware integrations are not silently
-activated; for example, DYMO must be separately installed, enabled, and
-configured.
+`extensions.toml` selects the separately built Host and Frontend wheels published
+alongside the Windows installer manifest. The general installer verifies and
+installs the selected wheels and enables the Host extension. Hardware
+integrations such as DYMO still require printer configuration.
 
 The macOS release is unsigned and intended for controlled internal use. The
 first installation may require explicit Gatekeeper approval. Public or

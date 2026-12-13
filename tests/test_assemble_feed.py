@@ -57,6 +57,11 @@ host_config_path = ["extensions", "dymo", "enabled"]
 """,
                 encoding="utf-8",
             )
+            (incoming / "extensions").mkdir()
+            for product in ("host", "frontend"):
+                (incoming / "extensions" / f"dymo-{product}.whl").write_bytes(
+                    product.encode()
+                )
             assemble_public_release(
                 incoming,
                 output,
@@ -71,6 +76,16 @@ host_config_path = ["extensions", "dymo", "enabled"]
             self.assertEqual(manifest["release"]["version"], "26.11.3")
             self.assertEqual(manifest["release"]["sequence"], 10)
             self.assertEqual(manifest["extensions"][0]["id"], "dymo")
+            for product, package in manifest["extensions"][0]["packages"].items():
+                published = output / package["url"]
+                self.assertEqual(published.read_bytes(), product.encode())
+                self.assertEqual(package["size"], published.stat().st_size)
+                self.assertEqual(
+                    package["sha256"], hashlib.sha256(product.encode()).hexdigest()
+                )
+            self.assertEqual(
+                set(manifest["extensions"][0]["packages"]), {"host", "frontend"}
+            )
             self.assertEqual(
                 manifest["extensions"][0]["display_name"], "DYMO LabelWriter"
             )

@@ -165,7 +165,7 @@ def assemble_public_release(
             "architecture": "x86_64",
         },
         "products": installers,
-        "extensions": _load_extensions(extensions_path),
+        "extensions": _publish_extensions(extensions_path, incoming, output),
     }
     (output / INSTALLER_MANIFEST_NAME).write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n",
@@ -232,7 +232,9 @@ def _find_installer(directory: Path, *, platform_name: str) -> Path:
     return installers[0]
 
 
-def _load_extensions(profile_path: Path) -> list[dict[str, Any]]:
+def _publish_extensions(
+    profile_path: Path, incoming: Path, output: Path
+) -> list[dict[str, Any]]:
     with profile_path.open("rb") as profile_file:
         payload = tomllib.load(profile_file)
     raw_extensions = payload.get("extensions")
@@ -247,7 +249,11 @@ def _load_extensions(profile_path: Path) -> list[dict[str, Any]]:
         display_name = raw_extension.get("display_name")
         ref = raw_extension.get("ref")
         host_config_path = raw_extension.get("host_config_path")
-        if not isinstance(extension_id, str) or not extension_id.strip():
+        if (
+            not isinstance(extension_id, str)
+            or not extension_id
+            or not all(char in "abcdefghijklmnopqrstuvwxyz0123456789-_" for char in extension_id)
+        ):
             raise ValueError(f"Extension is missing an ID: {profile_path}")
         if not isinstance(ref, str) or not ref.strip():
             raise ValueError(f"Extension {extension_id} is missing a ref.")
@@ -267,12 +273,24 @@ def _load_extensions(profile_path: Path) -> list[dict[str, Any]]:
         if extension_id in seen:
             raise ValueError(f"Duplicate extension ID: {extension_id}")
         seen.add(extension_id)
+        packages = {}
+        for product in ("host", "frontend"):
+            relative_path = Path("extensions") / f"{extension_id}-{product}.whl"
+            destination = output / relative_path
+            destination.parent.mkdir(exist_ok=True)
+            shutil.copyfile(incoming / relative_path, destination)
+            packages[product] = {
+                "url": relative_path.as_posix(),
+                "size": destination.stat().st_size,
+                "sha256": _sha256(destination),
+            }
         extensions.append(
             {
                 "id": extension_id,
                 "display_name": display_name,
                 "ref": ref,
                 "host_config_path": host_config_path,
+                "packages": packages,
             }
         )
     return sorted(extensions, key=lambda extension: extension["id"])

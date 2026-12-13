@@ -100,6 +100,15 @@ jobs:
               unzip -q "$archive" -d "incoming/$component"
             done
           done
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build installer extension packages
+        env:
+          GH_TOKEN: ${{ secrets.EXTENSION_READ_TOKEN || secrets.PRODUCT_BUILD_TOKEN }}
+        run: |
+          gh auth setup-git
+          python -m scripts.build_extension_assets extensions.toml incoming/extensions
       - name: Assemble and verify Pages feed
         run: >-
           python scripts/assemble_feed.py incoming public
