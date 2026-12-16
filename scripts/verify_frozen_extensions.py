@@ -12,6 +12,11 @@ import tomllib
 type Product = Literal["host", "frontend"]
 
 
+class _EntryPointParser(configparser.ConfigParser):
+    def optionxform(self, optionstr: str) -> str:
+        return optionstr
+
+
 def expected_extension_ids(profile_path: Path) -> set[str]:
     with profile_path.open("rb") as profile_file:
         payload = tomllib.load(profile_file)
@@ -31,8 +36,7 @@ def frozen_extension_ids(frozen_directory: Path, product: Product) -> set[str]:
     group = f"wc_split.{product}_extensions"
     identifiers: set[str] = set()
     for entry_points_file in frozen_directory.rglob("entry_points.txt"):
-        parser = configparser.ConfigParser()
-        parser.optionxform = str
+        parser = _EntryPointParser(interpolation=None)
         parser.read(entry_points_file, encoding="utf-8")
         if parser.has_section(group):
             identifiers.update(parser.options(group))

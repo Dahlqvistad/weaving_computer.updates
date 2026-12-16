@@ -14,7 +14,7 @@ from scripts import publish_release as release_support
 
 @dataclass(frozen=True, slots=True)
 class WindowsProduct:
-    name: str
+    name: install_extensions.Product
     repository: str
     spec: str
     pack_id: str
