@@ -114,10 +114,52 @@ jobs:
           python scripts/assemble_feed.py incoming public
           --sequence "${{ inputs.sequence }}"
           --extensions extensions.toml
+      - name: Stage verified distribution assets on GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ inputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir distribution
+          cp public/installer*.json public/extensions/*.whl distribution/
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
+          for product in host frontend; do
+            for platform in windows-x86_64 macos-arm64; do
+              directory="public/$product/$platform"
+              prefix="$product-$platform"
+              cp "$directory/releases.stable.json" "distribution/$prefix-releases.stable.json"
+              for package in "$directory"/*.nupkg; do
+                cp "$package" "distribution/$prefix-${package##*/}"
+              done
+              if [[ "$platform" == windows-* ]]; then
+                cp "$directory"/*Setup.exe "distribution/$prefix-Setup.exe"
+              else
+                cp "$directory"/*Setup.pkg "distribution/$prefix.pkg"
+              fi
+            done
+          done
+          (cd distribution && sha256sum * > SHA256SUMS.txt)
+          cat > notes.md <<EOF
+          **Windows x86_64** · [Server]($base/host-windows-x86_64-Setup.exe) · [Vävdatorn]($base/frontend-windows-x86_64-Setup.exe)
+
+          **macOS arm64 (osignerad)** · [Server]($base/host-macos-arm64.pkg) · [Vävdatorn]($base/frontend-macos-arm64.pkg)
+
+          [SHA-256]($base/SHA256SUMS.txt) · Sekvens ${{ inputs.sequence }}
+
+          Uppdateringsmanifestens relativa sökvägar gäller [GitHub Pages](https://dahlqvistad.github.io/weaving_computer.updates/).
+          EOF
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --draft \
+              --title "WC-Split $TAG" --notes-file notes.md
+          fi
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          gh release upload "$TAG" distribution/* --clobber
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
           path: public
+          retention-days: 1
       - name: Wait for the Pages artifact to appear in the API
         shell: bash
         env:
@@ -135,6 +177,11 @@ jobs:
           exit 1
       - id: deployment
         uses: actions/deploy-pages@v4
+      - name: Publish distribution release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ inputs.version }}
+        run: gh release edit "$TAG" --draft=false --latest
       - name: Record published sequence
         shell: bash
         run: |
