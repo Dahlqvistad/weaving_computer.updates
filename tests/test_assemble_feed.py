@@ -16,20 +16,23 @@ class AssembleFeedTests(unittest.TestCase):
             for component, package_id, platform, architecture in (
                 ("host", "WeavingComputer.Host", "windows", "x86_64"),
                 ("frontend", "WeavingComputer.Frontend", "windows", "x86_64"),
+                ("esp_flasher", "WeavingComputer.ESPFlasher", "windows", "x86_64"),
                 ("host", "WeavingComputer.Host", "macos", "arm64"),
+                ("esp_flasher", "WeavingComputer.ESPFlasher", "macos", "arm64"),
                 ("frontend", "WeavingComputer.Frontend", "macos", "arm64"),
             ):
                 artifact = (
                     incoming / component / f"{component}-{platform}-{architecture}"
                 )
                 artifact.mkdir(parents=True)
-                package = artifact / f"{package_id}-26.11.3-full.nupkg"
+                version = "1.0.12" if component == "esp_flasher" else "26.11.3"
+                package = artifact / f"{package_id}-{version}-full.nupkg"
                 package.write_bytes(f"{component}-package".encode())
                 feed = {
                     "Assets": [
                         {
                             "PackageId": package_id,
-                            "Version": "26.11.3",
+                            "Version": version,
                             "Type": "Full",
                             "FileName": package.name,
                             "Size": package.stat().st_size,
@@ -111,6 +114,24 @@ host_config_path = ["extensions", "dymo", "enabled"]
             self.assertEqual(
                 manifest["products"]["frontend"]["data_directories"], []
             )
+            self.assertEqual(
+                manifest["products"]["esp_flasher"]["package_id"],
+                "WeavingComputer.ESPFlasher",
+            )
+            self.assertEqual(
+                manifest["products"]["esp_flasher"]["main_executable"],
+                "ESP Flasher.exe",
+            )
+            self.assertEqual(
+                manifest["products"]["esp_flasher"]["data_directories"],
+                ["WC-Split/ESP Flasher"],
+            )
+            self.assertTrue(
+                (
+                    output
+                    / manifest["products"]["esp_flasher"]["installer"]["url"]
+                ).is_file()
+            )
             self.assertTrue(
                 (
                     output
@@ -145,6 +166,8 @@ host_config_path = ["extensions", "dymo", "enabled"]
                 ("frontend", "WeavingComputer.Frontend", "26.11.4", "windows", "x86_64"),
                 ("host", "WeavingComputer.Host", "26.11.3", "macos", "arm64"),
                 ("frontend", "WeavingComputer.Frontend", "26.11.4", "macos", "arm64"),
+                ("esp_flasher", "WeavingComputer.ESPFlasher", "1.0.12", "windows", "x86_64"),
+                ("esp_flasher", "WeavingComputer.ESPFlasher", "1.0.12", "macos", "arm64"),
             ):
                 artifact = incoming / f"{component}-{platform}-{architecture}"
                 artifact.mkdir(parents=True)

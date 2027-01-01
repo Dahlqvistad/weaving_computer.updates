@@ -1,0 +1,173 @@
+name: Publish ESP Flasher in installer feed
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published ESP Flasher release version without a v prefix
+        required: true
+        type: string
+
+run-name: Publish ESP Flasher ${{ inputs.version }} to the stable installer feed
+
+permissions:
+  actions: read
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: stable-publishing
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Validate release and locate current distribution
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "ESP Flasher version must be strict SemVer." >&2
+            exit 1
+          fi
+          base_tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          if [[ -z "$base_tag" ]]; then
+            echo "Could not locate the current distribution release." >&2
+            exit 1
+          fi
+          echo "BASE_TAG=$base_tag" >> "$GITHUB_ENV"
+      - name: Download current distribution assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/base-release"
+          gh release download "$BASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir "$RUNNER_TEMP/base-release"
+      - name: Download private ESP Flasher release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PRODUCT_BUILD_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/esp-flasher"
+          release_state=$(gh release view "v$VERSION" \
+            --repo Dahlqvistad/weaving_computer.esp_flasher \
+            --json isDraft,isPrerelease \
+            --jq '[.isDraft, .isPrerelease] | @tsv')
+          if [[ "$release_state" != $'false\tfalse' ]]; then
+            echo "ESP Flasher release v$VERSION must be published and stable." >&2
+            exit 1
+          fi
+          gh release download "v$VERSION" \
+            --repo Dahlqvistad/weaving_computer.esp_flasher \
+            --pattern esp_flasher-windows-x86_64.zip \
+            --pattern esp_flasher-macos-arm64.zip \
+            --dir "$RUNNER_TEMP/esp-flasher"
+      - name: Assemble promoted feed and release assets
+        shell: bash
+        run: |
+          python -m scripts.promote_esp_flasher \
+            "$RUNNER_TEMP/base-release" \
+            "$RUNNER_TEMP/esp-flasher" \
+            "$RUNNER_TEMP/incoming" \
+            "$RUNNER_TEMP/public" \
+            "$RUNNER_TEMP/distribution"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ runner.temp }}/public
+          retention-days: 1
+      - name: Wait for the Pages artifact to appear in the API
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 12); do
+            artifact_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" \
+              --jq '.artifacts[] | select(.expired == false) | .id') || artifact_id=""
+            if [[ -n "$artifact_id" ]]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "The uploaded github-pages artifact is not visible yet." >&2
+          exit 1
+      - id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Verify published installer package
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest_url="https://dahlqvistad.github.io/weaving_computer.updates/installer.stable.json"
+          curl --fail --silent --show-error --location \
+            --retry 12 --retry-delay 5 "$manifest_url" \
+            --output "$RUNNER_TEMP/published-installer.json"
+          python - "$RUNNER_TEMP/published-installer.json" "$RUNNER_TEMP/downloaded-flasher.exe" <<'PY'
+          import hashlib
+          import json
+          import sys
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          installer = manifest["products"]["esp_flasher"]["installer"]
+          base = "https://dahlqvistad.github.io/weaving_computer.updates/"
+          url = urllib.parse.urljoin(
+              base,
+              urllib.parse.quote(installer["url"], safe="/"),
+          )
+          downloaded_size = 0
+          digest = hashlib.sha256()
+          with urllib.request.urlopen(url, timeout=60) as response:
+              with Path(sys.argv[2]).open("wb") as destination:
+                  while chunk := response.read(1024 * 1024):
+                      destination.write(chunk)
+                      digest.update(chunk)
+                      downloaded_size += len(chunk)
+          if downloaded_size != installer["size"]:
+              raise SystemExit("Published ESP Flasher installer size mismatch.")
+          if digest.hexdigest() != installer["sha256"]:
+              raise SystemExit("Published ESP Flasher installer checksum mismatch.")
+          PY
+      - name: Update current distribution release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          distribution="$RUNNER_TEMP/distribution"
+          gh release upload "$BASE_TAG" \
+            "$distribution/installer.stable.json" \
+            "$distribution/installer.macos-arm64.stable.json" \
+            "$distribution"/esp_flasher-* \
+            "$distribution/SHA256SUMS.txt" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$BASE_TAG"
+          gh release view "$BASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body \
+            > "$RUNNER_TEMP/release-notes.md"
+          if ! grep -q 'esp_flasher-windows-x86_64-Setup.exe' "$RUNNER_TEMP/release-notes.md"; then
+            printf '\n**ESP Flasher Windows:** [Download](%s/esp_flasher-windows-x86_64-Setup.exe)\n' "$base" \
+              >> "$RUNNER_TEMP/release-notes.md"
+          fi
+          if ! grep -q 'esp_flasher-macos-arm64.pkg' "$RUNNER_TEMP/release-notes.md"; then
+            printf '\n**ESP Flasher macOS:** [Download](%s/esp_flasher-macos-arm64.pkg)\n' "$base" \
+              >> "$RUNNER_TEMP/release-notes.md"
+          fi
+          gh release edit "$BASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --notes-file "$RUNNER_TEMP/release-notes.md"

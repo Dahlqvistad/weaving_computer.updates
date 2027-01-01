@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from datetime import date
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -40,6 +41,30 @@ class PublishReleaseTests(unittest.TestCase):
             versions = publish_release.published_product_versions()
 
         self.assertEqual(versions, ["v26.11.1", "v26.11.2"])
+
+    def test_latest_esp_flasher_version_uses_its_private_release(self) -> None:
+        with patch.object(publish_release, "output", return_value="v1.0.12"):
+            version = publish_release.latest_esp_flasher_version()
+
+        self.assertEqual(version, "1.0.12")
+
+    def test_installer_manifest_verification_requires_esp_flasher(self) -> None:
+        payload = {
+            "release": {"version": "27.1.2", "sequence": 17},
+            "products": {
+                "esp_flasher": {
+                    "package_id": "WeavingComputer.ESPFlasher",
+                    "installer": {
+                        "url": "esp_flasher/windows-x86_64/ESP Flasher-Setup.exe",
+                        "size": 100,
+                        "sha256": "a" * 64,
+                    },
+                }
+            },
+        }
+        response = BytesIO(json.dumps(payload).encode())
+        with patch.object(publish_release, "urlopen", return_value=response):
+            publish_release.verify_installer_manifest("27.1.2", 17)
 
     def test_project_version_can_be_bumped_safely(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -100,6 +100,17 @@ jobs:
               unzip -q "$archive" -d "incoming/$component"
             done
           done
+          esp_repository="Dahlqvistad/weaving_computer.esp_flasher"
+          esp_version=$(gh release view --repo "$esp_repository" --json tagName --jq .tagName)
+          archive_directory="archives/esp_flasher"
+          mkdir -p "$archive_directory"
+          gh release download "$esp_version" --repo "$esp_repository" \
+            --pattern esp_flasher-windows-x86_64.zip \
+            --pattern esp_flasher-macos-arm64.zip \
+            --dir "$archive_directory"
+          for archive in "$archive_directory"/esp_flasher-*.zip; do
+            unzip -q "$archive" -d incoming/esp_flasher
+          done
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -124,7 +135,7 @@ jobs:
           mkdir distribution
           cp public/installer*.json public/extensions/*.whl distribution/
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
-          for product in host frontend; do
+          for product in host frontend esp_flasher; do
             for platform in windows-x86_64 macos-arm64; do
               directory="public/$product/$platform"
               prefix="$product-$platform"
@@ -141,9 +152,9 @@ jobs:
           done
           (cd distribution && sha256sum * > SHA256SUMS.txt)
           cat > notes.md <<EOF
-          **Windows x86_64** · [Server]($base/host-windows-x86_64-Setup.exe) · [Vävdatorn]($base/frontend-windows-x86_64-Setup.exe)
+          **Windows x86_64** · [Server]($base/host-windows-x86_64-Setup.exe) · [Vävdatorn]($base/frontend-windows-x86_64-Setup.exe) · [ESP Flasher]($base/esp_flasher-windows-x86_64-Setup.exe)
 
-          **macOS arm64 (osignerad)** · [Server]($base/host-macos-arm64.pkg) · [Vävdatorn]($base/frontend-macos-arm64.pkg)
+          **macOS arm64 (osignerad)** · [Server]($base/host-macos-arm64.pkg) · [Vävdatorn]($base/frontend-macos-arm64.pkg) · [ESP Flasher]($base/esp_flasher-macos-arm64.pkg)
 
           [SHA-256]($base/SHA256SUMS.txt) · Sekvens ${{ inputs.sequence }}
 

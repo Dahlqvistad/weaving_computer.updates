@@ -26,6 +26,7 @@ from urllib.request import Request, urlopen
 import tomllib
 
 UPDATES_REPOSITORY = "Dahlqvistad/weaving_computer.updates"
+ESP_FLASHER_REPOSITORY = "Dahlqvistad/weaving_computer.esp_flasher"
 UPDATES_WORKFLOW = "publish-stable.yaml"
 PAGES_ROOT = "https://dahlqvistad.github.io/weaving_computer.updates"
 STRICT_SEMVER = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)")
@@ -433,11 +434,68 @@ def verify_feed(component: str, platform_key: str, version: str) -> None:
     )
 
 
+def latest_esp_flasher_version() -> str:
+    tag = output(
+        "gh",
+        "release",
+        "view",
+        "--repo",
+        ESP_FLASHER_REPOSITORY,
+        "--json",
+        "tagName",
+        "--jq",
+        ".tagName",
+    )
+    return normalize_version(tag)
+
+
+def verify_installer_manifest(version: str, sequence: int) -> None:
+    url = f"{PAGES_ROOT}/installer.stable.json"
+    last_error: Exception | None = None
+    for _ in range(24):
+        try:
+            request = Request(url, headers={"User-Agent": "wc-split-release-verifier"})
+            with urlopen(request, timeout=20) as response:
+                payload = json.load(response)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+            last_error = error
+            time.sleep(5)
+            continue
+        if not isinstance(payload, dict):
+            raise TypeError(f"Invalid installer manifest at {url}")
+        release = payload.get("release")
+        products = payload.get("products")
+        product = products.get("esp_flasher") if isinstance(products, dict) else None
+        installer = product.get("installer") if isinstance(product, dict) else None
+        if (
+            isinstance(release, dict)
+            and release.get("version") == version
+            and release.get("sequence") == sequence
+            and isinstance(product, dict)
+            and product.get("package_id") == "WeavingComputer.ESPFlasher"
+            and isinstance(installer, dict)
+            and isinstance(installer.get("url"), str)
+            and installer["url"].startswith("esp_flasher/windows-x86_64/")
+            and type(installer.get("size")) is int
+            and installer["size"] > 0
+            and isinstance(installer.get("sha256"), str)
+            and re.fullmatch(r"[a-fA-F0-9]{64}", installer["sha256"])
+        ):
+            return
+        time.sleep(5)
+    detail = f": {last_error}" if last_error is not None else ""
+    raise RuntimeError(f"Public installer manifest did not publish ESP Flasher{detail}")
+
+
 def verify_publication(version: str, sequence: int) -> None:
     for product in PRODUCTS:
         verify_release(product, version)
         verify_feed(product.name, "windows-x86_64", version)
         verify_feed(product.name, "macos-arm64", version)
+    esp_version = latest_esp_flasher_version()
+    verify_feed("esp_flasher", "windows-x86_64", esp_version)
+    verify_feed("esp_flasher", "macos-arm64", esp_version)
+    verify_installer_manifest(version, sequence)
     if current_public_sequence() != sequence:
         raise RuntimeError("The updates repository did not record the release sequence.")
 

@@ -38,11 +38,29 @@ TARGETS = (
         "x86_64",
     ),
     (
+        "esp_flasher",
+        "WeavingComputer.ESPFlasher",
+        "ESP Flasher",
+        "ESP Flasher.exe",
+        ("WC-Split/ESP Flasher",),
+        "windows",
+        "x86_64",
+    ),
+    (
         "host",
         "WeavingComputer.Host",
         "Vävdator Server",
         "Vavdator Server",
         (),
+        "macos",
+        "arm64",
+    ),
+    (
+        "esp_flasher",
+        "WeavingComputer.ESPFlasher",
+        "ESP Flasher",
+        "ESP Flasher",
+        ("WC-Split/ESP Flasher",),
         "macos",
         "arm64",
     ),
@@ -87,7 +105,7 @@ def assemble_public_release(
     output.mkdir(parents=True)
     (output / ".nojekyll").touch()
 
-    versions: set[str] = set()
+    versions: dict[str, set[str]] = {}
     installers: dict[str, dict[str, Any]] = {}
     macos_installers: dict[str, dict[str, Any]] = {}
     for (
@@ -123,7 +141,7 @@ def assemble_public_release(
             shutil.copy2(source_asset, destination / filename)
 
         version = validate_feed(destination, expected_package_id=package_id)
-        versions.add(version)
+        versions.setdefault(component, set()).add(version)
         installer = _find_installer(source, platform_name=platform_name)
         public_installer = destination / installer.name
         shutil.copy2(installer, public_installer)
@@ -152,9 +170,14 @@ def assemble_public_release(
                 },
             }
 
-    if len(versions) != 1:
-        raise ValueError(f"Product feeds are not coordinated: {sorted(versions)}")
-    version = versions.pop()
+    if any(len(component_versions) != 1 for component_versions in versions.values()):
+        raise ValueError(f"Product platform feeds do not match: {versions}")
+    coordinated_versions = {
+        next(iter(versions[component])) for component in ("host", "frontend")
+    }
+    if len(coordinated_versions) != 1:
+        raise ValueError(f"Host and Frontend feeds are not coordinated: {versions}")
+    version = coordinated_versions.pop()
     manifest = {
         "format": INSTALLER_MANIFEST_FORMAT,
         "format_version": INSTALLER_MANIFEST_FORMAT_VERSION,
