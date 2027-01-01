@@ -72,11 +72,14 @@ class PromoteEspFlasherTests(unittest.TestCase):
                     (release_assets / f"{artifact_name}-releases.stable.json").write_text(
                         json.dumps(feed), encoding="utf-8"
                     )
-                    installer_suffix = "Setup.exe" if platform_name == "windows" else ".pkg"
-                    (
-                        release_assets
-                        / f"{artifact_name}-{installer_suffix}"
-                    ).write_bytes(f"{component}-{platform_name}".encode())
+                    installer_name = (
+                        f"{artifact_name}-Setup.exe"
+                        if platform_name == "windows"
+                        else f"{artifact_name}.pkg"
+                    )
+                    (release_assets / installer_name).write_bytes(
+                        f"{component}-{platform_name}".encode()
+                    )
             for product in ("host", "frontend"):
                 (release_assets / f"dymo-{product}.whl").write_bytes(product.encode())
             self._write_release_checksums(release_assets)

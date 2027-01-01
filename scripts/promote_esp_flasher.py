@@ -134,13 +134,12 @@ def _reconstruct_existing_products(release_assets: Path, incoming: Path) -> None
                 release_assets / f"{artifact_name}-{filename}",
                 source / filename,
             )
-        suffix = "Setup.exe" if platform_name == "windows" else ".pkg"
-        installer = release_assets / f"{artifact_name}-{suffix}"
-        target_name = (
-            f"{artifact_name}-Setup.exe"
-            if platform_name == "windows"
-            else f"{artifact_name}-Setup.pkg"
-        )
+        if platform_name == "windows":
+            installer = release_assets / f"{artifact_name}-Setup.exe"
+            target_name = f"{artifact_name}-Setup.exe"
+        else:
+            installer = release_assets / f"{artifact_name}.pkg"
+            target_name = f"{artifact_name}-Setup.pkg"
         _copy_file(installer, source / target_name)
 
     extensions = incoming / "extensions"
